@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Hand Draw</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap');
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0d0d0d; --accent: #00ffe0; --accent2: #ff3cac;
+      --accent3: #ffe600; --dim: #333;
+    }
+    body {
+      background: var(--bg); color: #eee;
+      font-family: 'Space Mono', monospace;
+      height: 100dvh; display: flex; flex-direction: column;
+      overflow: hidden; user-select: none;
+    }
+
+    /* ── TOP BAR ── */
+    #topbar {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 14px; background: #111;
+      border-bottom: 1px solid #1e1e1e; flex-shrink: 0; flex-wrap: wrap;
+    }
+    .logo { font-size: 0.85rem; color: var(--accent); font-weight: 700; letter-spacing: 0.1em; margin-right: 6px; }
+    .sep { width: 1px; height: 22px; background: #2a2a2a; }
+    .swatch {
+      width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+      border: 2px solid transparent; transition: transform .15s, border-color .15s; flex-shrink: 0;
+    }
+    .swatch.active { border-color: #fff; transform: scale(1.25); }
+    .size-btn {
+      background: #1a1a1a; border: 1px solid #333; color: #aaa;
+      border-radius: 6px; padding: 3px 9px; cursor: pointer;
+      font-family: inherit; font-size: 0.72rem; transition: all .15s;
+    }
+    .size-btn.active { background: var(--accent); color: #000; border-color: var(--accent); }
+    .act-btn {
+      background: #1a1a1a; border: 1px solid #333; color: #ccc;
+      border-radius: 8px; padding: 4px 12px; cursor: pointer;
+      font-family: inherit; font-size: 0.72rem; transition: all .15s; flex-shrink: 0;
+    }
+    .act-btn:hover { background: #2a2a2a; }
+    #eraser-btn.active { background: var(--accent2); color: #fff; border-color: var(--accent2); }
+    #status-pill {
+      margin-left: auto; font-size: 0.62rem; padding: 3px 10px;
+      border-radius: 99px; border: 1px solid #333; color: #666; white-space: nowrap;
+    }
+    #status-pill.live { border-color: var(--accent); color: var(--accent); }
+
+    /* ── MAIN AREA ── */
+    #arena { position: relative; flex: 1; overflow: hidden; background: #000; }
+    #video {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; transform: scaleX(-1); opacity: 0.38; transition: opacity .3s;
+    }
+    #video.bright { opacity: 0.65; }
+    #draw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #lm-canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none;
+    }
+
+    /* ── GESTURE TOOLBAR (left side) ── */
+    #gesture-toolbar {
+      position: absolute; left: 12px; top: 50%;
+      transform: translateY(-50%);
+      display: flex; flex-direction: column; gap: 8px;
+      z-index: 6; pointer-events: none;
+    }
+    .gt-section-label {
+      font-size: 0.5rem; color: #444; text-align: center;
+      letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 2px;
+    }
+    .gt-item {
+      position: relative; width: 44px; height: 44px;
+      border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      background: #111; border: 2px solid #222;
+      transition: border-color .2s, transform .2s;
+      overflow: hidden;
+    }
+    .gt-item.color-item { }
+    .gt-item.tool-item { border-radius: 10px; font-size: 0.6rem; color: #666; flex-direction: column; gap: 2px; }
+    .gt-item.tool-item .tool-icon { font-size: 1rem; line-height: 1; }
+    .gt-item.tool-item .tool-label { font-size: 0.42rem; letter-spacing: 0.05em; }
+
+    /* Dwell progress ring */
+    .gt-item svg.dwell-ring {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      transform: rotate(-90deg);
+    }
+    .gt-item svg.dwell-ring circle {
+      fill: none; stroke: var(--accent); stroke-width: 3;
+      stroke-dasharray: 125.6; stroke-dashoffset: 125.6;
+      transition: stroke-dashoffset 0.05s linear;
+    }
+    .gt-item.hovering { border-color: var(--accent); transform: scale(1.12); }
+    .gt-item.activated { border-color: #fff; animation: pop .3s ease; }
+    .gt-item.active-tool { border-color: var(--accent); background: #0a2a28; }
+
+    .gt-sep { width: 100%; height: 1px; background: #1a1a1a; margin: 2px 0; }
+
+    @keyframes pop {
+      0% { transform: scale(1.12); } 50% { transform: scale(1.3); } 100% { transform: scale(1.05); }
+    }
+
+    /* Dwell mode indicator bubble */
+    #dwell-indicator {
+      position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%);
+      background: #111a; border: 1px solid #333; border-radius: 99px;
+      padding: 4px 14px; font-size: 0.62rem; color: #555;
+      pointer-events: none; transition: color .2s;
+      white-space: nowrap;
+    }
+    #dwell-indicator.active { color: var(--accent3); border-color: var(--accent3); }
+
+    /* ── GESTURE HUD ── */
+    #hud {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 10px; align-items: center;
+      background: #0009; border: 1px solid #222; border-radius: 99px;
+      padding: 6px 18px; pointer-events: none;
+    }
+    .hud-label { font-size: 0.65rem; color: #555; }
+    #gesture-text { font-size: 0.9rem; color: var(--accent3); font-weight: 700; min-width: 80px; text-align: center; }
+    #mode-text { font-size: 0.65rem; padding: 2px 10px; border-radius: 99px;
+      background: var(--accent); color: #000; font-weight: 700; }
+
+    /* start overlay */
+    #start-overlay {
+      position: absolute; inset: 0; display: flex;
+      flex-direction: column; align-items: center; justify-content: center;
+      gap: 16px; background: #0d0d0dee; z-index: 10;
+    }
+    #start-overlay h2 { font-size: 1.4rem; color: var(--accent); letter-spacing: 0.1em; }
+    #start-overlay p { font-size: 0.75rem; color: #666; text-align: center; max-width: 340px; line-height: 1.7; }
+    #start-btn {
+      padding: 12px 32px; background: var(--accent); color: #000;
+      border: none; border-radius: 10px; font-family: inherit;
+      font-size: 0.9rem; font-weight: 700; cursor: pointer;
+      letter-spacing: 0.1em; transition: opacity .2s;
+    }
+    #start-btn:hover { opacity: 0.85; }
+    #start-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    #load-status { font-size: 0.7rem; color: #555; }
+
+    /* cursor dot */
+    #cursor-dot {
+      position: absolute; width: 18px; height: 18px; border-radius: 50%;
+      background: var(--accent); pointer-events: none; z-index: 5;
+      transform: translate(-50%,-50%); transition: background .15s, width .15s, height .15s;
+      box-shadow: 0 0 14px var(--accent); display: none;
+    }
+    #cursor-dot.erasing { background: var(--accent2); box-shadow: 0 0 14px var(--accent2); }
+    #cursor-dot.drawing { width: 12px; height: 12px; }
+  </style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div id="topbar">
+  <div class="logo">✦ HANDDRAW</div>
+  <div class="sep"></div>
+  <div class="swatch active" style="background:#00ffe0" data-color="#00ffe0"></div>
+  <div class="swatch" style="background:#ff3cac" data-color="#ff3cac"></div>
+  <div class="swatch" style="background:#ffe600" data-color="#ffe600"></div>
+  <div class="swatch" style="background:#a78bfa" data-color="#a78bfa"></div>
+  <div class="swatch" style="background:#fb923c" data-color="#fb923c"></div>
+  <div class="swatch" style="background:#4ade80" data-color="#4ade80"></div>
+  <div class="swatch" style="background:#ffffff" data-color="#ffffff"></div>
+  <div class="sep"></div>
+  <button class="size-btn active" data-size="4">S</button>
+  <button class="size-btn" data-size="10">M</button>
+  <button class="size-btn" data-size="20">L</button>
+  <div class="sep"></div>
+  <button class="act-btn" id="eraser-btn">◻ Hapus</button>
+  <button class="act-btn" id="clear-btn">🗑 Bersihkan</button>
+  <button class="act-btn" id="save-btn">💾 Simpan</button>
+  <button class="act-btn" id="cam-btn">👁 Cam</button>
+  <div id="status-pill">● OFFLINE</div>
+</div>
+
+<!-- ARENA -->
+<div id="arena">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="draw-canvas"></canvas>
+  <canvas id="lm-canvas"></canvas>
+  <div id="cursor-dot"></div>
+
+  <!-- GESTURE TOOLBAR -->
+  <div id="gesture-toolbar">
+    <div class="gt-section-label">warna</div>
+
+    <div class="gt-item color-item" data-action="color" data-value="#00ffe0" style="background:#00ffe0">
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+    <div class="gt-item color-item" data-action="color" data-value="#ff3cac" style="background:#ff3cac">
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+    <div class="gt-item color-item" data-action="color" data-value="#ffe600" style="background:#ffe600">
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+    <div class="gt-item color-item" data-action="color" data-value="#a78bfa" style="background:#a78bfa">
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+    <div class="gt-item color-item" data-action="color" data-value="#fb923c" style="background:#fb923c">
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+    <div class="gt-item color-item" data-action="color" data-value="#4ade80" style="background:#4ade80">
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+    <div class="gt-item color-item" data-action="color" data-value="#ffffff" style="background:#ffffff">
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+
+    <div class="gt-sep"></div>
+    <div class="gt-section-label">ukuran</div>
+
+    <div class="gt-item tool-item active-tool" data-action="size" data-value="4">
+      <div class="tool-icon">🔴</div><div class="tool-label">S</div>
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+    <div class="gt-item tool-item" data-action="size" data-value="10">
+      <div class="tool-icon">🟠</div><div class="tool-label">M</div>
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+    <div class="gt-item tool-item" data-action="size" data-value="20">
+      <div class="tool-icon">🟡</div><div class="tool-label">L</div>
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+
+    <div class="gt-sep"></div>
+    <div class="gt-section-label">aksi</div>
+
+    <div class="gt-item tool-item" data-action="eraser">
+      <div class="tool-icon">◻</div><div class="tool-label">HAPUS</div>
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+    <div class="gt-item tool-item" data-action="clear">
+      <div class="tool-icon">🗑</div><div class="tool-label">CLEAR</div>
+      <svg class="dwell-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg>
+    </div>
+  </div>
+
+  <!-- Dwell mode indicator -->
+  <div id="dwell-indicator">☝ Arahkan jari ke panel kiri → tahan 1 detik</div>
+
+  <div id="hud">
+    <span class="hud-label">gestur:</span>
+    <span id="gesture-text">—</span>
+    <span id="mode-text">IDLE</span>
+  </div>
+
+  <div id="start-overlay">
+    <h2>✦ HANDDRAW</h2>
+    <p>
+      ☝️ <b>Satu jari</b> = gambar<br>
+      ✌️ <b>Dua jari</b> = angkat pena<br>
+      ✊ <b>Kepalan</b> = stop<br>
+      🖐 <b>Lima jari</b> = bersihkan canvas<br><br>
+      <span style="color:#00ffe0">🎯 Arahkan jari ke panel kiri + tahan 1 detik untuk ganti warna/ukuran/tools!</span>
+    </p>
+    <button id="start-btn">▶ Mulai</button>
+    <div id="load-status">Model AI akan dimuat dari internet</div>
+  </div>
+</div>
+
+<script type="module">
+import { HandLandmarker, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm';
+
+// ── Elements ──────────────────────────────────────────────────────────────
+const video       = document.getElementById('video');
+const drawCanvas  = document.getElementById('draw-canvas');
+const lmCanvas    = document.getElementById('lm-canvas');
+const dCtx        = drawCanvas.getContext('2d');
+const lCtx        = lmCanvas.getContext('2d');
+const cursorDot   = document.getElementById('cursor-dot');
+const overlay     = document.getElementById('start-overlay');
+const startBtn    = document.getElementById('start-btn');
+const loadStatus  = document.getElementById('load-status');
+const statusPill  = document.getElementById('status-pill');
+const gestureText = document.getElementById('gesture-text');
+const modeText    = document.getElementById('mode-text');
+const dwellIndicator = document.getElementById('dwell-indicator');
+
+// ── State ─────────────────────────────────────────────────────────────────
+let color     = '#00ffe0';
+let brushSize = 4;
+let erasing   = false;
+let drawing   = false;
+let prevX = null, prevY = null;
+let handLandmarker = null;
+let running   = false;
+let camBright = false;
+
+// Dwell state
+const DWELL_MS   = 900; // 0.9 second hold
+const DWELL_CIRCUMFERENCE = 125.6; // 2 * PI * 20
+let dwellTarget  = null;  // current gt-item being hovered
+let dwellStart   = null;
+let lastDwellActivated = null; // prevent re-fire immediately
+
+// ── Toolbar wiring (mouse/click still works) ───────────────────────────────
+document.querySelectorAll('.swatch').forEach(s => {
+  s.addEventListener('click', () => {
+    setColor(s.dataset.color);
+  });
+});
+document.querySelectorAll('.size-btn').forEach(b => {
+  b.addEventListener('click', () => { setSize(Number(b.dataset.size)); });
+});
+document.getElementById('eraser-btn').addEventListener('click', () => { toggleEraser(); });
+document.getElementById('clear-btn').addEventListener('click', () => { clearCanvas(); });
+document.getElementById('save-btn').addEventListener('click', saveCanvas);
+document.getElementById('cam-btn').addEventListener('click', () => {
+  camBright = !camBright; video.classList.toggle('bright', camBright);
+});
+
+// ── Action helpers ─────────────────────────────────────────────────────────
+function setColor(c) {
+  color = c; erasing = false;
+  document.querySelectorAll('.swatch').forEach(x => x.classList.remove('active'));
+  const match = document.querySelector(`.swatch[data-color="${c}"]`);
+  if (match) match.classList.add('active');
+  document.getElementById('eraser-btn').classList.remove('active');
+  // sync gt items
+  document.querySelectorAll('.gt-item[data-action="color"]').forEach(x => {
+    x.classList.toggle('active-tool', x.dataset.value === c);
+  });
+}
+function setSize(s) {
+  brushSize = s;
+  document.querySelectorAll('.size-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.size) === s));
+  document.querySelectorAll('.gt-item[data-action="size"]').forEach(x => {
+    x.classList.toggle('active-tool', Number(x.dataset.value) === s);
+  });
+}
+function toggleEraser() {
+  erasing = !erasing;
+  document.getElementById('eraser-btn').classList.toggle('active', erasing);
+  document.querySelector('.gt-item[data-action="eraser"]').classList.toggle('active-tool', erasing);
+}
+function clearCanvas() {
+  dCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+}
+function saveCanvas() {
+  const tmp = document.createElement('canvas');
+  tmp.width = drawCanvas.width; tmp.height = drawCanvas.height;
+  const t = tmp.getContext('2d');
+  t.fillStyle = '#0d0d0d'; t.fillRect(0,0,tmp.width,tmp.height);
+  t.drawImage(drawCanvas, 0, 0);
+  const a = document.createElement('a');
+  a.href = tmp.toDataURL('image/png');
+  a.download = 'handdraw.png'; a.click();
+}
+
+// ── Execute a toolbar action ───────────────────────────────────────────────
+function executeGtAction(item) {
+  const action = item.dataset.action;
+  if (action === 'color')  { setColor(item.dataset.value); }
+  if (action === 'size')   { setSize(Number(item.dataset.value)); }
+  if (action === 'eraser') { toggleEraser(); }
+  if (action === 'clear')  { clearCanvas(); }
+  item.classList.add('activated');
+  setTimeout(() => item.classList.remove('activated'), 400);
+}
+
+// ── Resize ─────────────────────────────────────────────────────────────────
+function resizeCanvases() {
+  const arena = document.getElementById('arena');
+  const w = arena.clientWidth, h = arena.clientHeight;
+  const img = dCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+  drawCanvas.width = w; drawCanvas.height = h;
+  lmCanvas.width = w; lmCanvas.height = h;
+  dCtx.putImageData(img, 0, 0);
+}
+window.addEventListener('resize', resizeCanvases);
+
+// ── MediaPipe init ─────────────────────────────────────────────────────────
+async function initModel() {
+  loadStatus.textContent = 'Memuat model AI…';
+  startBtn.disabled = true;
+  const vision = await FilesetResolver.forVisionTasks(
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+  );
+  handLandmarker = await HandLandmarker.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+      delegate: 'CPU',
+    },
+    runningMode: 'VIDEO',
+    numHands: 1,
+  });
+}
+
+async function startCam() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
+  });
+  video.srcObject = stream;
+  await new Promise(r => video.addEventListener('loadeddata', r, { once: true }));
+  resizeCanvases();
+}
+
+// ── Gesture detection ──────────────────────────────────────────────────────
+function getGesture(lm) {
+  const indexUp  = lm[8].y  < lm[6].y;
+  const middleUp = lm[12].y < lm[10].y;
+  const ringUp   = lm[16].y < lm[14].y;
+  const pinkyUp  = lm[20].y < lm[18].y;
+
+  if (!indexUp && !middleUp && !ringUp && !pinkyUp) return 'FIST';
+  if (indexUp && !middleUp && !ringUp && !pinkyUp)  return 'DRAW';
+  if (indexUp && middleUp && !ringUp && !pinkyUp)   return 'LIFT';
+  if (indexUp && middleUp && ringUp && pinkyUp)     return 'ALL';
+  return 'IDLE';
+}
+
+// ── Landmark drawing ───────────────────────────────────────────────────────
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+  [0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],
+  [0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17],
+];
+
+function drawLandmarks(lm) {
+  lCtx.clearRect(0, 0, lmCanvas.width, lmCanvas.height);
+  const W = lmCanvas.width, H = lmCanvas.height;
+  CONNECTIONS.forEach(([a, b]) => {
+    const pa = lm[a], pb = lm[b];
+    lCtx.beginPath();
+    lCtx.moveTo((1 - pa.x) * W, pa.y * H);
+    lCtx.lineTo((1 - pb.x) * W, pb.y * H);
+    lCtx.strokeStyle = '#ffffff22'; lCtx.lineWidth = 1.5; lCtx.stroke();
+  });
+  lm.forEach((p, i) => {
+    const x = (1 - p.x) * W, y = p.y * H;
+    lCtx.beginPath();
+    lCtx.arc(x, y, i === 8 ? 8 : 4, 0, Math.PI * 2);
+    lCtx.fillStyle = i === 8 ? color : '#ffffff55';
+    lCtx.shadowColor = i === 8 ? color : 'transparent';
+    lCtx.shadowBlur = i === 8 ? 16 : 0;
+    lCtx.fill(); lCtx.shadowBlur = 0;
+  });
+}
+
+function strokeTo(x, y) {
+  if (prevX === null) { prevX = x; prevY = y; return; }
+  dCtx.beginPath(); dCtx.moveTo(prevX, prevY); dCtx.lineTo(x, y);
+  if (erasing) {
+    dCtx.globalCompositeOperation = 'destination-out';
+    dCtx.strokeStyle = 'rgba(0,0,0,1)'; dCtx.lineWidth = brushSize * 5;
+  } else {
+    dCtx.globalCompositeOperation = 'source-over';
+    dCtx.strokeStyle = color; dCtx.lineWidth = brushSize;
+  }
+  dCtx.lineCap = 'round'; dCtx.lineJoin = 'round';
+  dCtx.shadowColor = erasing ? 'transparent' : color;
+  dCtx.shadowBlur = erasing ? 0 : brushSize * 1.5;
+  dCtx.stroke(); dCtx.shadowBlur = 0;
+  prevX = x; prevY = y;
+}
+
+// ── Dwell / gesture toolbar hit-test ──────────────────────────────────────
+function hitTestToolbar(screenX, screenY) {
+  // screenX/Y = actual pixel position on page (already mirrored)
+  const items = document.querySelectorAll('.gt-item');
+  for (const item of items) {
+    const rect = item.getBoundingClientRect();
+    // expand hit area by 10px
+    if (
+      screenX >= rect.left - 10 && screenX <= rect.right + 10 &&
+      screenY >= rect.top - 10  && screenY <= rect.bottom + 10
+    ) {
+      return item;
+    }
+  }
+  return null;
+}
+
+function updateDwell(hitItem, now) {
+  if (!hitItem) {
+    // reset
+    if (dwellTarget) {
+      dwellTarget.classList.remove('hovering');
+      setDwellProgress(dwellTarget, 0);
+      dwellTarget = null;
+    }
+    dwellStart = null;
+    dwellIndicator.classList.remove('active');
+    return;
+  }
+
+  // same item
+  if (hitItem !== dwellTarget) {
+    // switched item
+    if (dwellTarget) {
+      dwellTarget.classList.remove('hovering');
+      setDwellProgress(dwellTarget, 0);
+    }
+    dwellTarget = hitItem;
+    dwellStart = now;
+    lastDwellActivated = null;
+  }
+
+  const elapsed = now - dwellStart;
+  const progress = Math.min(elapsed / DWELL_MS, 1);
+  hitItem.classList.add('hovering');
+  setDwellProgress(hitItem, progress);
+  dwellIndicator.classList.add('active');
+  dwellIndicator.textContent = progress < 1 ? `⏳ Tahan… ${Math.round(progress*100)}%` : '✅ Dipilih!';
+
+  if (progress >= 1 && lastDwellActivated !== hitItem) {
+    lastDwellActivated = hitItem;
+    executeGtAction(hitItem);
+    // brief feedback then reset
+    setTimeout(() => {
+      if (dwellTarget === hitItem) {
+        dwellTarget.classList.remove('hovering');
+        setDwellProgress(dwellTarget, 0);
+        dwellTarget = null; dwellStart = null;
+      }
+    }, 500);
+  }
+}
+
+function setDwellProgress(item, progress) {
+  const circle = item.querySelector('svg.dwell-ring circle');
+  if (!circle) return;
+  const offset = DWELL_CIRCUMFERENCE * (1 - progress);
+  circle.style.strokeDashoffset = offset;
+  circle.style.stroke = progress >= 1 ? '#fff' : 'var(--accent)';
+}
+
+// ── Main detect loop ───────────────────────────────────────────────────────
+function detect(now) {
+  if (!running || video.readyState < 2) { requestAnimationFrame(detect); return; }
+
+  const result = handLandmarker.detectForVideo(video, now);
+  const hands  = result.landmarks ?? [];
+
+  if (!hands.length) {
+    lCtx.clearRect(0, 0, lmCanvas.width, lmCanvas.height);
+    cursorDot.style.display = 'none';
+    prevX = null; prevY = null; drawing = false;
+    gestureText.textContent = '—';
+    modeText.textContent = 'IDLE'; modeText.style.background = '#333';
+    updateDwell(null, now);
+    requestAnimationFrame(detect); return;
+  }
+
+  const lm = hands[0];
+  const gesture = getGesture(lm);
+
+  // Index fingertip in screen coords (mirrored canvas)
+  const tipX = (1 - lm[8].x) * drawCanvas.width;
+  const tipY = lm[8].y * drawCanvas.height;
+
+  // Convert to page coords for toolbar hit-test
+  const arena = document.getElementById('arena');
+  const arenaRect = arena.getBoundingClientRect();
+  const pageX = tipX + arenaRect.left;
+  const pageY = tipY + arenaRect.top;
+
+  // Cursor dot (in arena coords)
+  cursorDot.style.display = 'block';
+  cursorDot.style.left = tipX + 'px';
+  cursorDot.style.top  = tipY + 'px';
+
+  drawLandmarks(lm);
+
+  // ── Toolbar dwell (works in any gesture, fingertip over panel) ──────────
+  const hitItem = hitTestToolbar(pageX, pageY);
+  updateDwell(hitItem, now);
+
+  // ── Drawing gestures (only when NOT hovering toolbar) ───────────────────
+  if (!hitItem) {
+    if (gesture === 'DRAW') {
+      gestureText.textContent = '☝️ Gambar';
+      modeText.textContent = erasing ? 'HAPUS' : 'DRAW';
+      modeText.style.background = erasing ? '#ff3cac' : color;
+      modeText.style.color = '#000';
+      cursorDot.classList.toggle('erasing', erasing);
+      cursorDot.classList.add('drawing');
+      strokeTo(tipX, tipY);
+      drawing = true;
+    } else {
+      if (drawing) { prevX = null; prevY = null; drawing = false; }
+      cursorDot.classList.remove('drawing', 'erasing');
+
+      if (gesture === 'LIFT') {
+        gestureText.textContent = '✌️ Angkat';
+        modeText.textContent = 'PEN UP'; modeText.style.background = '#a78bfa';
+      } else if (gesture === 'FIST') {
+        gestureText.textContent = '✊ Kepalan';
+        modeText.textContent = 'STOP'; modeText.style.background = '#444';
+      } else if (gesture === 'ALL') {
+        gestureText.textContent = '🖐 Clear!';
+        modeText.textContent = 'CLEAR'; modeText.style.background = '#fb923c';
+        clearCanvas();
+      } else {
+        gestureText.textContent = '—';
+        modeText.textContent = 'IDLE'; modeText.style.background = '#333';
+      }
+    }
+  } else {
+    // hovering toolbar — pause drawing
+    if (drawing) { prevX = null; prevY = null; drawing = false; }
+    cursorDot.classList.remove('drawing', 'erasing');
+    gestureText.textContent = '🎯 Pilih';
+    modeText.textContent = 'TOOLBAR'; modeText.style.background = '#a78bfa';
+  }
+
+  requestAnimationFrame(detect);
+}
+
+// ── Start ──────────────────────────────────────────────────────────────────
+startBtn.addEventListener('click', async () => {
+  startBtn.disabled = true;
+  try {
+    await initModel();
+    loadStatus.textContent = 'Membuka kamera…';
+    await startCam();
+    running = true;
+    overlay.style.display = 'none';
+    statusPill.textContent = '● LIVE';
+    statusPill.classList.add('live');
+    requestAnimationFrame(detect);
+  } catch(e) {
+    loadStatus.textContent = 'Error: ' + e.message;
+    startBtn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
